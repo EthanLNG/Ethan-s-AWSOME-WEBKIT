@@ -104,6 +104,16 @@ def render(document, items, id_key, point_id=None, context=False):
     return "\n".join(lines) + "\n"
 
 
+def write_utf8(stream, text, errors="strict"):
+    buffer = getattr(stream, "buffer", None)
+    if buffer is not None:
+        stream.flush()
+        buffer.write(text.encode("utf-8", errors=errors))
+        buffer.flush()
+        return
+    stream.write(text)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("document", help="saved feedback.json or verdicts.json")
@@ -116,9 +126,13 @@ def main(argv=None):
         document, items, id_key = load_document(args.document)
         output = render(document, items, id_key, args.point, args.context)
     except (OSError, ValueError, UnicodeError) as error:
-        print("read-feedback.py: " + str(error), file=sys.stderr)
+        write_utf8(
+            sys.stderr,
+            "read-feedback.py: " + str(error) + "\n",
+            errors="backslashreplace",
+        )
         return 2
-    sys.stdout.write(output)
+    write_utf8(sys.stdout, output)
     return 0
 
 

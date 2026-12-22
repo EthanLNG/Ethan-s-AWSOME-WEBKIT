@@ -2,6 +2,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -28,10 +29,10 @@ class FeedbackReaderTests(unittest.TestCase):
             "points" if kind == "feedback" else "verdicts": points,
         }, ensure_ascii=False), encoding="utf-8")
 
-    def run_reader(self, *args):
+    def run_reader(self, *args, env=None):
         result = subprocess.run(
             [sys.executable, str(SCRIPT), str(self.path)] + list(args),
-            capture_output=True, text=True,
+            capture_output=True, text=True, encoding="utf-8", env=env,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
@@ -100,6 +101,25 @@ class FeedbackReaderTests(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertEqual(stdout.getvalue(), "")
                 self.assertIn("read-feedback.py:", stderr.getvalue())
+
+    def test_non_ascii_instruction_and_errors_survive_cp1252_stdio(self):
+        instruction = "Reduce this empty space.\nלהקטין את הרווח\nKeep the next heading visible."
+        self.write([{"id": "p-hebrew", "number": 1, "text": instruction}])
+        env = dict(os.environ)
+        env["PYTHONIOENCODING"] = "cp1252"
+        env.pop("PYTHONUTF8", None)
+
+        output = self.run_reader("--point", "p-hebrew", env=env)
+        self.assertIn(instruction, output)
+
+        missing = Path(self.temp.name) / "הערות-missing.json"
+        failed = subprocess.run(
+            [sys.executable, str(SCRIPT), str(missing)],
+            capture_output=True, text=True, encoding="utf-8", env=env,
+        )
+        self.assertEqual(failed.returncode, 2)
+        self.assertEqual(failed.stdout, "")
+        self.assertIn("read-feedback.py:", failed.stderr)
 
     def test_input_limit_is_bounded(self):
         self.path.write_bytes(b" " * (READER.MAX_BYTES + 1))
